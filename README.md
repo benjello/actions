@@ -12,7 +12,7 @@ Inputs:
 
 * `parameters_path` (required): path of the parameters in the repository, e.g. `openfisca_france/parameters`.
 * `wait` (optional, default `true`): wait for the validation result; `false` keeps the v2.1 fire-and-forget behaviour.
-* `timeout_minutes` (optional, default `5`): maximum time to wait for the result.
+* `timeout_minutes` (optional, default `5`): maximum duration of the step when waiting, HTTP requests included (absolute deadline; each request is bounded by the time left).
 
 Secret:
 

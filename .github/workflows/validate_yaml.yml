@@ -43,7 +43,16 @@ jobs:
             rm $OUTPUT_FILE
           }
           CC=https://control-center.tax-benefit.org
-          RESPONSE=$(env | curlf --data-binary @- --header "Content-Type: text/plain; charset=utf-8" --max-time 300 $CC/api/github/validate_yaml)
+          # Absolute deadline, computed once: every request is bounded by the time left, so the whole step
+          # (request + polling) never exceeds timeout_minutes when waiting.
+          DEADLINE=$(( $(date +%s) + $(awk "BEGIN { print int($TIMEOUT_MINUTES * 60) }") ))
+          remaining() { echo $(( DEADLINE - $(date +%s) )); }
+          bounded() { local r; r=$(remaining); (( r < $1 )) && echo $(( r > 1 ? r : 1 )) || echo $1; }
+          POST_MAX_TIME=300
+          if [[ "$WAIT_FOR_RESULT" == "true" ]]; then
+            POST_MAX_TIME=$(bounded 300)
+          fi
+          RESPONSE=$(env | curlf --data-binary @- --header "Content-Type: text/plain; charset=utf-8" --max-time $POST_MAX_TIME $CC/api/github/validate_yaml)
           echo "$RESPONSE"
           if [[ "$WAIT_FOR_RESULT" != "true" ]]; then
             exit 0
@@ -53,10 +62,11 @@ jobs:
             echo "::error::Validation task ID not found in control-center response"
             exit 1
           fi
-          # Poll the public task API every 5 s until the task succeeds or fails.
-          for i in $(seq 1 $(( TIMEOUT_MINUTES * 12 ))); do
-            sleep 5
-            TASK=$(curl -fsS --max-time 30 $CC/api/tasks/$TASK_ID) || continue
+          # Poll the public task API every 5 s until the task succeeds or fails, or the deadline passes.
+          while (( $(remaining) > 0 )); do
+            sleep $(bounded 5)
+            (( $(remaining) > 0 )) || break
+            TASK=$(curl -fsS --max-time $(bounded 30) $CC/api/tasks/$TASK_ID) || continue
             case $(jq -r '.status // empty' <<<"$TASK" 2>/dev/null) in
               Success)
                 echo "YAML validation succeeded: $CC/tasks/$TASK_ID"
